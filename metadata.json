@@ -1,0 +1,8 @@
+{
+  "name": "蜀韵变脸 - AR体验",
+  "description": "非物质文化遗产川剧变脸全方位互动体验，包含真实的脸谱AR互动体验模块。",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": []
+}

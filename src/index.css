@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: #fdfcf7; /* Natural Tones background */
+  color: #3d3d33; /* Natural Tones text */
+  font-family: 'Inter', system-ui, sans-serif;
+}
+
+#root {
+  height: 100%;
+  width: 100%;
+}
+
+.snap-container {
+  height: 100vh;
+  width: 100vw;
+  overflow-y: scroll;
+  scroll-snap-type: y mandatory;
+  -ms-overflow-style: none; /* IE and Edge */
+  scrollbar-width: none; /* Firefox */
+}
+
+.snap-container::-webkit-scrollbar {
+  display: none;
+}
+
+.snap-page {
+  height: 100vh;
+  width: 100vw;
+  scroll-snap-align: start;
+  position: relative;
+  overflow: hidden;
+  flex: none;
+}
+
+/* Add an elegant gradient overlay to the images to make text readable */
+.bg-gradient-overlay {
+  background: linear-gradient(to bottom, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.8) 100%);
+}
