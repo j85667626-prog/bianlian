@@ -1,18 +1,63 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { FaceMesh, Results } from '@mediapipe/face_mesh';
-import { Camera } from '@mediapipe/camera_utils';
 import { masks } from './Masks';
 import { motion, AnimatePresence } from 'framer-motion';
+
+type FaceData = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  angle: number;
+};
+
+type Size = {
+  width: number;
+  height: number;
+};
+
+const MASK_ASPECT_RATIO = 100 / 140;
 
 export default function ARContainer() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [isInitializing, setIsInitializing] = useState(true);
-  const [faceData, setFaceData] = useState<{ x: number, y: number, width: number, height: number, angle: number } | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [faceData, setFaceData] = useState<FaceData | null>(null);
   const [currentMaskIndex, setCurrentMaskIndex] = useState(0);
+  const [containerSize, setContainerSize] = useState<Size>({ width: 0, height: 0 });
+  const [videoSize, setVideoSize] = useState<Size>({ width: 0, height: 0 });
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const updateContainerSize = () => {
+      if (!containerRef.current) return;
+      setContainerSize({
+        width: containerRef.current.clientWidth,
+        height: containerRef.current.clientHeight,
+      });
+    };
+
+    updateContainerSize();
+
+    const resizeObserver = new ResizeObserver(updateContainerSize);
+    resizeObserver.observe(containerRef.current);
+    window.addEventListener('orientationchange', updateContainerSize);
+
+    return () => {
+      resizeObserver.disconnect();
+      window.removeEventListener('orientationchange', updateContainerSize);
+    };
+  }, []);
 
   useEffect(() => {
     if (!videoRef.current || !containerRef.current) return;
+
+    const videoElement = videoRef.current;
+    let stream: MediaStream | null = null;
+    let frameId: number | null = null;
+    let isActive = true;
 
     const faceMesh = new FaceMesh({
       locateFile: (file) => {
@@ -30,6 +75,7 @@ export default function ARContainer() {
     faceMesh.onResults((results: Results) => {
       // Hide loader once we start getting results
       setIsInitializing(false);
+      setCameraError(null);
 
       if (results.multiFaceLandmarks && results.multiFaceLandmarks.length > 0) {
         const landmarks = results.multiFaceLandmarks[0];
@@ -50,14 +96,17 @@ export default function ARContainer() {
         const dy = rightEye.y - leftEye.y;
         const angle = Math.atan2(dy, dx) * (180 / Math.PI);
         
-        // Use bounding box for size, expanded to fully cover the face and match proportions
-        const maskWidth = (maxX - minX) * 2.8; 
-        const maskHeight = (maxY - minY) * 1.3;
+        const faceWidth = maxX - minX;
+        const faceHeight = maxY - minY;
+
+        // Keep the opera mask proportions stable instead of stretching the SVG to an oversized box.
+        const maskHeight = faceHeight * 1.55;
+        const maskWidth = Math.max(faceWidth * 1.18, maskHeight * MASK_ASPECT_RATIO);
         
         // Center the mask based on the overall face bounding box
-        // Shift slightly up (in Y) to cover the forehead properly since mesh ends at hairline
+        // Shift slightly up so the mask covers the forehead without floating too high on mobile.
         const cx = (minX + maxX) / 2;
-        const cy = (minY + maxY) / 2 - 0.08;
+        const cy = (minY + maxY) / 2 - 0.035;
         
         setFaceData({
           x: cx,
@@ -71,21 +120,77 @@ export default function ARContainer() {
       }
     });
 
-    const camera = new Camera(videoRef.current, {
-      onFrame: async () => {
-        if (videoRef.current) {
-          await faceMesh.send({ image: videoRef.current });
-        }
-      },
-      width: 640,
-      height: 480,
-      facingMode: 'user'
-    });
+    const updateVideoSize = () => {
+      if (!videoElement.videoWidth || !videoElement.videoHeight) return;
+      setVideoSize({
+        width: videoElement.videoWidth,
+        height: videoElement.videoHeight,
+      });
+    };
 
-    camera.start();
+    videoElement.addEventListener('loadedmetadata', updateVideoSize);
+    videoElement.addEventListener('resize', updateVideoSize);
+
+    const startCamera = async () => {
+      try {
+        const mediaDevices = navigator.mediaDevices;
+        if (!mediaDevices?.getUserMedia) {
+          throw new Error(
+            window.isSecureContext
+              ? '当前浏览器环境不支持摄像头调用。'
+              : '当前页面不是安全上下文，手机浏览器下摄像头通常需要 HTTPS 或 localhost。'
+          );
+        }
+
+        stream = await mediaDevices.getUserMedia({
+          video: {
+            facingMode: 'user',
+            width: { ideal: 720 },
+            height: { ideal: 960 },
+          },
+          audio: false,
+        });
+
+        if (!isActive) return;
+
+        videoElement.srcObject = stream;
+        await videoElement.play();
+        updateVideoSize();
+
+        const processFrame = async () => {
+          if (!isActive) return;
+
+          if (videoElement.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            await faceMesh.send({ image: videoElement });
+          }
+
+          frameId = window.requestAnimationFrame(() => {
+            void processFrame();
+          });
+        };
+
+        void processFrame();
+      } catch (error) {
+        console.error('Failed to start camera', error);
+        setCameraError(error instanceof Error ? error.message : '摄像头启动失败。');
+        setIsInitializing(false);
+      }
+    };
+
+    void startCamera();
 
     return () => {
-      camera.stop();
+      isActive = false;
+      if (frameId !== null) {
+        window.cancelAnimationFrame(frameId);
+      }
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+      }
+      videoElement.pause();
+      videoElement.srcObject = null;
+      videoElement.removeEventListener('loadedmetadata', updateVideoSize);
+      videoElement.removeEventListener('resize', updateVideoSize);
       faceMesh.close();
     };
   }, []);
@@ -95,6 +200,28 @@ export default function ARContainer() {
   };
 
   const ActiveMask = masks[currentMaskIndex].component;
+  const hasVideoMetrics = containerSize.width > 0 && containerSize.height > 0 && videoSize.width > 0 && videoSize.height > 0;
+
+  let overlayStyle: React.CSSProperties | undefined;
+  if (faceData && hasVideoMetrics) {
+    const scale = Math.max(
+      containerSize.width / videoSize.width,
+      containerSize.height / videoSize.height
+    );
+    const renderWidth = videoSize.width * scale;
+    const renderHeight = videoSize.height * scale;
+    const offsetX = (containerSize.width - renderWidth) / 2;
+    const offsetY = (containerSize.height - renderHeight) / 2;
+
+    overlayStyle = {
+      left: `${offsetX + renderWidth * (1 - faceData.x)}px`,
+      top: `${offsetY + renderHeight * faceData.y}px`,
+      width: `${renderWidth * faceData.width}px`,
+      height: `${renderHeight * faceData.height}px`,
+      transform: `translate(-50%, -50%) rotate(${-faceData.angle}deg)`,
+      transition: 'all 0.05s linear'
+    };
+  }
 
   return (
     <div 
@@ -104,7 +231,9 @@ export default function ARContainer() {
       <video
         ref={videoRef}
         className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+        autoPlay
         playsInline
+        webkit-playsinline="true"
         muted
         style={{ transform: 'scaleX(-1)' }} // Mirror the video for front-facing natural look
       />
@@ -127,7 +256,16 @@ export default function ARContainer() {
         </div>
       )}
 
-      {!isInitializing && (
+      {!isInitializing && cameraError && (
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#fdfcf7] px-6 text-center">
+          <div className="max-w-sm border border-[#e5e2d9] bg-white/90 px-6 py-8 shadow-sm">
+            <p className="text-[#8c2a2a] font-serif text-sm tracking-widest uppercase mb-4">Camera Unavailable</p>
+            <p className="text-[#3d3d33] text-sm leading-6 font-sans">{cameraError}</p>
+          </div>
+        </div>
+      )}
+
+      {!isInitializing && !cameraError && (
         <div className="absolute bottom-12 inset-x-0 flex justify-center z-30 pointer-events-auto">
           <div className="bg-white/80 backdrop-blur-md px-6 py-4 rounded-2xl border border-white/40 shadow-xl flex flex-col items-center gap-4">
              <div className="text-[10px] font-sans uppercase tracking-[.2em] text-[#3d3d33] font-bold">Face Changing Control</div>
@@ -145,19 +283,10 @@ export default function ARContainer() {
       )}
 
       {/* Mask Overlay */}
-      {faceData && (
+      {faceData && overlayStyle && (
         <div 
           className="absolute z-10 pointer-events-none drop-shadow-[0_10px_20px_rgba(0,0,0,0.5)]"
-          style={{
-            // Note: because the video is flipped scaleX(-1), we need to flip the X coordinate as well
-            left: `${(1 - faceData.x) * 100}%`,
-            top: `${faceData.y * 100}%`,
-            width: `${faceData.width * 100}%`,
-            height: `${faceData.height * 100}%`,
-            transform: `translate(-50%, -50%) rotate(${-faceData.angle}deg)`, 
-            // -angle because video is mirrored
-            transition: 'all 0.05s linear' // smooth jitter
-          }}
+          style={overlayStyle}
         >
           <AnimatePresence mode="wait">
              {/* The wait mode with tiny duration gives a flash "Che lian" effect! */}
@@ -170,7 +299,7 @@ export default function ARContainer() {
                className="w-full h-full flex justify-center items-center"
              >
                {/* Make the SVG completely stretch to our precise bounding box */}
-               <ActiveMask className="w-full h-full opacity-95" preserveAspectRatio="none" />
+               <ActiveMask className="w-full h-full opacity-95" preserveAspectRatio="xMidYMid meet" />
              </motion.div>
           </AnimatePresence>
         </div>
