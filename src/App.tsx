@@ -12,8 +12,8 @@ const pages = [
   { id: 3, type: 'history' },
   { id: 4, type: 'techniques' },
   { id: 5, type: 'mask_red', maskId: 'red' },
-  { id: 6, type: 'mask_general', maskId: 'general' },
-  { id: 7, type: 'mask_yellow', maskId: 'yellow' },
+  { id: 6, type: 'mask_black', maskId: 'black' },
+  { id: 7, type: 'mask_blue', maskId: 'blue' },
   { id: 8, type: 'ar_intro' },
   { id: 9, type: 'ar_camera' },
   { id: 10, type: 'outro' },
@@ -207,8 +207,8 @@ export default function App() {
           </div>
         );
       case 'mask_red':
-      case 'mask_general':
-      case 'mask_yellow':
+      case 'mask_black':
+      case 'mask_blue':
         const maskDef = masks.find(m => m.id === page.maskId)!;
         const MaskComponent = maskDef.component;
         return (
@@ -229,7 +229,7 @@ export default function App() {
                      <div className="w-full h-px bg-[#e5e2d9] absolute top-1/2 -translate-y-1/2"></div>
                      <div className="h-full w-px bg-[#e5e2d9] absolute left-1/2 -translate-x-1/2"></div>
                    </div>
-                   <MaskComponent className="w-[85%] h-[85%] z-10 drop-shadow-xl transform origin-bottom hover:scale-105 transition-transform duration-500" />
+                   <MaskComponent className="w-[70%] h-[70%] z-10 drop-shadow-xl transform origin-bottom hover:scale-105 transition-transform duration-500" preserveAspectRatio="xMidYMid meet" />
                 </div>
                 <div className="mt-4 flex justify-between items-end font-sans">
                    <div className="text-[10px] tracking-widest uppercase text-[#8e8e7c]">Scan / Extracted</div>

@@ -50,14 +50,20 @@ export default function ARContainer() {
         const dy = rightEye.y - leftEye.y;
         const angle = Math.atan2(dy, dx) * (180 / Math.PI);
         
-        // The container dimensions to convert relative coords to absolute pixels
-        // Camera output is typically letterboxed/cropped via aspect ratio. 
-        // We'll use relative percentages for positioning to handle resize automatically.
+        // Use bounding box for size, expanded to fully cover the face and match proportions
+        const maskWidth = (maxX - minX) * 2.8; 
+        const maskHeight = (maxY - minY) * 1.3;
+        
+        // Center the mask based on the overall face bounding box
+        // Shift slightly up (in Y) to cover the forehead properly since mesh ends at hairline
+        const cx = (minX + maxX) / 2;
+        const cy = (minY + maxY) / 2 - 0.08;
+        
         setFaceData({
-          x: (minX + maxX) / 2, // center X relative
-          y: ((minY + maxY) / 2) - 0.05, // center Y relative: offset slightly up
-          width: (maxX - minX) * 1.5, // make mask wider than raw bounds
-          height: (maxY - minY) * 1.5,
+          x: cx,
+          y: cy,
+          width: maskWidth,
+          height: maskHeight,
           angle: angle
         });
       } else {
@@ -105,9 +111,17 @@ export default function ARContainer() {
 
       {isInitializing && (
         <div className="absolute inset-0 flex items-center justify-center bg-[#fdfcf7] z-20 pointer-events-none">
-          <div className="flex flex-col items-center">
+          <div className="flex flex-col items-center w-full max-w-xs px-6">
             <div className="w-12 h-12 border-4 border-[#e5e2d9] border-t-[#8c2a2a] rounded-full animate-spin mb-4"></div>
-            <p className="text-[#8c2a2a] font-serif uppercase tracking-widest text-xs">启动神经识别中...</p>
+            <p className="text-[#8c2a2a] font-serif uppercase tracking-widest text-xs mb-4">启动神经识别中...</p>
+            <div className="w-full h-1 bg-[#e5e2d9] rounded-full overflow-hidden">
+              <motion.div 
+                 className="h-full bg-[#8c2a2a]"
+                 initial={{ width: "0%" }}
+                 animate={{ width: "100%" }}
+                 transition={{ duration: 2.5, ease: "easeInOut", repeat: Infinity, repeatType: "reverse" }}
+              />
+            </div>
           </div>
           <div className="absolute inset-0 pointer-events-none opacity-[0.03] mix-blend-multiply bg-[radial-gradient(#000_1px,transparent_1px)] [background-size:20px_20px]"></div>
         </div>
@@ -149,13 +163,14 @@ export default function ARContainer() {
              {/* The wait mode with tiny duration gives a flash "Che lian" effect! */}
              <motion.div
                key={currentMaskIndex}
-               initial={{ opacity: 0, scale: 1.2, rotate: -20 }}
+               initial={{ opacity: 0, scale: 1.1, rotate: -15 }}
                animate={{ opacity: 1, scale: 1, rotate: 0 }}
-               exit={{ opacity: 0, scale: 0.8, y: 50 }}
-               transition={{ duration: 0.15 }}
-               className="w-full h-full"
+               exit={{ opacity: 0, scale: 0.9, y: 30 }}
+               transition={{ duration: 0.12 }}
+               className="w-full h-full flex justify-center items-center"
              >
-               <ActiveMask className="w-full h-full opacity-90" />
+               {/* Make the SVG completely stretch to our precise bounding box */}
+               <ActiveMask className="w-full h-full opacity-95" preserveAspectRatio="none" />
              </motion.div>
           </AnimatePresence>
         </div>
